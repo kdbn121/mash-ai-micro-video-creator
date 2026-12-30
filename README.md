@@ -61,7 +61,7 @@ From Google's own pages: [credits](https://support.google.com/flow/answer/165262
 /plugin install mash-ai-micro-video-creator@mashwood-micro
 ```
 
-**Claude app and other agents:** download the `.skill` file from [Releases](https://github.com/kdbn121/mash-ai-micro-video-creator/releases) and add it as a skill.
+**Claude app and other agents:** [download the `.skill` file](https://github.com/kdbn121/mash-ai-micro-video-creator/raw/main/download/mash-ai-micro-video-creator.skill) and add it as a skill.
 
 Then once:
 ```
