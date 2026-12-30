@@ -1,0 +1,31 @@
+{
+ "title": "Free, *every day*",
+ "sub": "Google Flow without a subscription, read on 30 December 2026.",
+ "foot": "Google changes prices. Look at the price in Flow before you generate.",
+ "signs": [
+  {
+   "number": "50",
+   "title": "Credits",
+   "lines": [
+    "New every day."
+   ],
+   "color": "gold"
+  },
+  {
+   "number": "10",
+   "title": "Credits a clip",
+   "lines": [
+    "Veo 3.1 Lite, 8 seconds."
+   ],
+   "color": "aqua"
+  },
+  {
+   "number": "5",
+   "title": "Clips a day",
+   "lines": [
+    "40 seconds of film."
+   ],
+   "color": "blue"
+  }
+ ]
+}

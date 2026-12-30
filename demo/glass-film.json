@@ -1,0 +1,97 @@
+{
+ "title": "MICRO VIDEO|CREATOR",
+ "colors": [
+  "#0a5cff",
+  "#05ffbd"
+ ],
+ "cool": true,
+ "scenes": [
+  {
+   "seconds": 4.8,
+   "world": "structure",
+   "big": "One song in.\nOne film out.",
+   "style": [
+    "crystal",
+    "steel"
+   ],
+   "color": [
+    null,
+    "orange"
+   ]
+  },
+  {
+   "seconds": 6.4,
+   "world": "metal",
+   "cards": [
+    [
+     "Idea",
+     "A story in one line."
+    ],
+    [
+     "Lyrics",
+     "Any language."
+    ],
+    [
+     "Subtitles",
+     ".srt with times."
+    ]
+   ],
+   "cardColor": [
+    "aqua",
+    "blue",
+    "green"
+   ]
+  },
+  {
+   "seconds": 7.0,
+   "world": "ribs",
+   "screen": "screen",
+   "text": "A prompt for\n*every shot*."
+  },
+  {
+   "seconds": 6.4,
+   "world": "metal",
+   "cards": [
+    [
+     "Read",
+     "Meaning and feeling."
+    ],
+    [
+     "Plan",
+     "50 free credits a day."
+    ],
+    [
+     "Join",
+     "All clips, one film."
+    ]
+   ],
+   "cardColor": [
+    "blue",
+    "aqua",
+    "gold"
+   ]
+  },
+  {
+   "seconds": 7.0,
+   "world": "ribs",
+   "screen": "song.mp4",
+   "from": 5.5,
+   "text": "Joined, with\n*golden lyrics*."
+  },
+  {
+   "seconds": 5.0,
+   "world": "structure",
+   "big": "MICRO VIDEO\nCREATOR",
+   "style": [
+    "crystal",
+    "crystal"
+   ],
+   "color": [
+    null,
+    "fire"
+   ],
+   "text": "MASHWOOD CREATIONS. Free on GitHub.",
+   "small": true
+  }
+ ]
+}

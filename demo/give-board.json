@@ -1,0 +1,37 @@
+{
+ "title": "You give, *you get*",
+ "signs": [
+  {
+   "title": "Idea",
+   "lines": [
+    "A film with its own",
+    "story and people."
+   ],
+   "color": "gold"
+  },
+  {
+   "title": "Lyrics",
+   "lines": [
+    "A music video with",
+    "golden words."
+   ],
+   "color": "aqua"
+  },
+  {
+   "title": ".srt",
+   "lines": [
+    "The same, on the",
+    "exact second."
+   ],
+   "color": "blue"
+  },
+  {
+   "title": "Drama",
+   "lines": [
+    "People who speak,",
+    "cut like an episode."
+   ],
+   "color": "orange"
+  }
+ ]
+}

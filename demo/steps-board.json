@@ -1,0 +1,42 @@
+{
+ "title": "How it *works*",
+ "sub": "You press the buttons in Google Flow. The engine does the rest.",
+ "flow": true,
+ "signs": [
+  {
+   "title": "Read",
+   "lines": [
+    "Meaning, feeling, story."
+   ],
+   "color": "gold"
+  },
+  {
+   "title": "Plan",
+   "lines": [
+    "Shots on exact times."
+   ],
+   "color": "green"
+  },
+  {
+   "title": "Prompt",
+   "lines": [
+    "One page, copy buttons."
+   ],
+   "color": "aqua"
+  },
+  {
+   "title": "Collect",
+   "lines": [
+    "Clips named and sorted."
+   ],
+   "color": "blue"
+  },
+  {
+   "title": "Join",
+   "lines": [
+    "One long film."
+   ],
+   "color": "orange"
+  }
+ ]
+}
