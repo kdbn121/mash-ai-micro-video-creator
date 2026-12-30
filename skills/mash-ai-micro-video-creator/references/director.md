@@ -22,8 +22,12 @@ Only an idea? Write the story first, then divide it: a quarter to meet the perso
 | `name`, `sex`, `age` | invented name, `woman` or `man`, a number. Grown-ups in every love story |
 | `look` | people ("Bangladeshi"), face shape, eyes, hair. Skin and build come from `kit/house.json` by themselves |
 | `clothes` | colour, cloth, how it is worn. One clear colour for each person |
+| `outfits` | only when clothes change in the story: `{"work": "a grey apron over ..."}`. Each one gets its own sheet with the same face. In the shot: `wear: {"maya": "work"}` |
+| `voice` | `warm low voice, slow, a little tired`. Goes into every line this person speaks |
 
 At most three main people and two to four places. A place: `id`, `name`, `look` (what stands where, where the light comes from, season). Bangladeshi people live in Bangladesh: tin or thatched roofs, ghat, kash grass, tea stall, jamdani, panjabi. Do not mix countries. Never sindoor. Never a real person, actor or singer.
+
+**Things that matter to the story** (a letter, a ring, a bag) go into `props`: `id`, `name`, `look`. They get their own picture and are named in the shot with `props: ["letter"]`. What is not named, the video model leaves out or lets appear from nowhere.
 
 **The user gives a sample picture:** take light, material, lens and colour into `style`. Never the people, clothes or objects in it.
 
@@ -39,6 +43,8 @@ At most three main people and two to four places. A place: `id`, `name`, `look` 
 | `why` | how this shows the line. If you cannot write it, the shot is wrong |
 | `make` | `clip` (costs credits), `still` (a picture with a slow camera), `reuse:4` (shot 4 again). `budget --days` fills it |
 | `say` | drama only: `[{"who": "maya", "text": "...", "how": "quietly"}]`. 8 seconds hold about 16 words |
+| `after`, `state` | the shot goes on in the same room: part 6 |
+| `beats` | 2 or 3 camera shots inside one clip: `[{"size": "close", "action": "...", "say": [...]}, ...]`. Three looks for the price of one clip. Good for short actions, not for long speech |
 
 Show, do not translate. "মন উড়ে যায়" can be a door left open and a curtain in the wind. No crowds, no fights with contact, no readable writing, no mirrors: video models fail there.
 
@@ -51,5 +57,16 @@ Show, do not translate. "মন উড়ে যায়" can be a door left op
 - Words the people really use, in the user's language. Read them aloud.
 - The voice can change from clip to clip. `omni-720` can hold one voice (Ingredients, `@Voice`), at more credits. Or let the user record the lines.
 
-## 6. Before anything is made
+## 6. Clips that belong together
+Most films fall apart at the cuts, not inside the clips.
+1. **Same room, next moment:** `after: 3` and `state`, one sentence that says where everybody is, what they hold and which way they look: "Maya kneels by the broken cups, Arif stands at the door and looks down at her". The desk attaches the frame of shot 3. The picture alone is not enough, the sentence tells the model how to read it.
+2. **Choose the frame.** The last one is taken by itself. If somebody is hidden in it, keep two: the whole room, and the person (`frame 3 --at 4.5 7`).
+3. **Write what has to happen between.** She takes the money *out of her bag*. He gets out *and closes the door*. What is not written, is missing.
+4. **Nobody twice.** Other people are "far behind, soft", or not there.
+5. **Sound.** The prompts forbid music in every clip, one music lies under the whole film. Where the room sound still jumps, use `hit: true` on the shot after the cut, on a strong moment, two or three times in a film.
+
+## 7. A series
+Write the bible once: `micro.py new --same-as EP1`. An episode is 60 to 90 seconds: the problem in the first three seconds, one turn, and a last picture that asks a question. Ten episodes tell a first act. Keep a list of what the viewer knows and what each person knows.
+
+## 8. Before anything is made
 Run `check` until no `FIX` is left. Then show the user the story on one page: logline, cast, one line for each shot, free days needed. **Wait for a yes.** A change costs nothing now and a day of credits later.

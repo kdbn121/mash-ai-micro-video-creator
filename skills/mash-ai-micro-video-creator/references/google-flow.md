@@ -23,6 +23,17 @@ Read on Google's help pages on 30 December 2026: [credits](https://support.googl
 
 A clip is slowed by up to a quarter where nobody speaks, so 8 seconds fill up to 9.4 seconds of a song.
 
+## Which model for what
+| You make | Take | Why |
+|---|---|---|
+| A music video, a film for the big screen | `veo-lite` | 720p for 10 credits |
+| A drama for phones, people speak in many clips | `omni-draft` | 10 seconds for 10 credits, and a voice you can choose, shape and attach to a person. 360p is soft on a big screen |
+| The two most important clips of a drama | `omni-720` | sharp and with the same voice |
+
+**The same voice in every clip (Omni):** open the picture of the person, choose a ready voice, write how they speak (the `voice` of `film.json`), listen, save it to the person. Then attach that person in every clip where they speak.
+
+**A frame of the shot before:** drag it from the `carry` folder into the prompt box, together with the pictures of the people.
+
 ## Make fewer clips twice
 1. Pictures of people and places first. Do not start a clip before the user likes the faces.
 2. Paste the whole prompt. Set results to 1, or every press costs double.
@@ -38,4 +49,4 @@ A clip is slowed by up to a quarter where nobody speaks, so 8 seconds fill up to
 On YouTube, say "altered or synthetic content" when people or scenes look real. Use only songs, lyrics and faces the user may use.
 
 ## Clips from somewhere else
-Any `.mp4` works: name it `clips/007.mp4`. With a graphics card, free models on the user's own ComfyUI make them without a daily limit (`/mash-tube-video-skill`, AI movie).
+Any `.mp4` works: name it `clips/007.mp4`. With a graphics card of 8 GB or more, free models on the user's own ComfyUI make them without a daily limit (`/mash-tube-video-skill`, AI movie; about 18 GB to download, 5 seconds a clip, no sound). Without one, a free notebook service with graphics cards can run the same models some hours a week. The user makes that account, never you.

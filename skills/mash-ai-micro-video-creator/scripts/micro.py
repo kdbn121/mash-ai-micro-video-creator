@@ -12,12 +12,14 @@ Google Flow, the free credits day by day, sorting the downloaded clips, and join
   micro.py desk    -p P                                 desk.html: every prompt with a copy button, day by day
   micro.py collect -p P --from DOWNLOADS [--what clips|pictures] [--only 3,4]
   micro.py swap    -p P 3 5                             two clips landed in each other's place
+  micro.py frame   -p P 3 --at 4.5 7                    keep frames of shot 3: the next shot goes on from there
+  micro.py redo    -p P 7 --why changed                 make a clip again, with a better prompt
   micro.py sheet   -p P                                 all shots on one picture, to look at
-  micro.py join    -p P [--draft] [--brand "NAME"] [--logo L.png] [--no-lyrics]    the one long film
+  micro.py join    -p P [--draft] [--brand "NAME"] [--logo L.png] [--words mark|plain|none]    the one long film
 """
-import argparse, datetime, difflib, json, math, os, re, shutil, subprocess, sys, unicodedata
+import argparse, copy, datetime, difflib, json, math, os, re, shutil, subprocess, sys, unicodedata
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__)); KIT = os.path.join(HERE, "..", "kit"); FONTS = os.path.abspath(os.path.join(HERE, "..", "fonts"))
 FPS, MELT, SLOW = 24, .6, 1.25          # frames a second, dissolve, how far a clip may be slowed and still look natural
 SIZES = {"far": "Extreme wide shot, the place fills the picture, people are small", "wide": "Wide shot, whole bodies and the place", "medium": "Medium shot from the waist up", "close": "Close-up of the face, eyes in the upper third", "detail": "Extreme close detail of hands or an object", "over": "Over-the-shoulder shot, one person soft in front, the other in focus"}
@@ -62,6 +64,15 @@ def timed(t):
         s = re.findall(r"\[(\d+:\d+(?:[.:]\d+)?)\]", l); x = " ".join(re.sub(r"[\[<][\d:.]+[\]>]", "", l).split())
         if x: out += [(clock(a), x) for a in s]
     out.sort(); return [(a, min(a + 6, out[i + 1][0]) if i + 1 < len(out) else a + 5, x) for i, (a, x) in enumerate(out)]
+
+
+def word_times(t):
+    """{line start: words} from an .lrc with a time before every word: [00:12.00]<00:12.00>one <00:12.40>two"""
+    out = {}
+    for l in t.split("\n"):
+        m = re.match(r"\s*\[(\d+:\d+(?:[.:]\d+)?)\]", l); w = re.findall(r"<(\d+:\d+(?:\.\d+)?)>\s*([^<\n]*)", l)
+        if m and len(w) > 1: out[round(clock(m[1]), 2)] = [(clock(a), x.strip()) for a, x in w]
+    return out
 
 
 def rough(t, seconds):
@@ -113,12 +124,13 @@ def new(a, P):
     if bool(a.lyrics) == bool(a.idea): raise SystemExit('Give one of them: --lyrics song.srt, or --idea "what the film is about"')
     if a.drama and a.lyrics: raise SystemExit("--drama is a spoken story, it goes with --idea")
     flow = load(KIT + "/flow.json"); model = a.model or flow["default"]; m = flow["models"][model]; note = ""
-    for d in ("cast", "places", "stills", "clips", "out"): os.makedirs(f"{P}/{d}", exist_ok=True)
+    for d in ("cast", "places", "props", "stills", "clips", "carry", "out"): os.makedirs(f"{P}/{d}", exist_ok=True)
     song = None
     if a.song: song = "song" + os.path.splitext(a.song)[1].lower(); (os.path.abspath(a.song) != os.path.abspath(f"{P}/{song}")) and shutil.copy(a.song, f"{P}/{song}")
     sec = probe(f"{P}/{song}")["seconds"] if song else None; lines = []
+    W = {}
     if a.lyrics:
-        t = open(a.lyrics, encoding="utf-8-sig").read().replace("\r", ""); lines = timed(t)
+        t = open(a.lyrics, encoding="utf-8-sig").read().replace("\r", ""); lines = timed(t); W = word_times(t)
         if not lines:
             if not sec: raise SystemExit("These lyrics have no times. Give the song too (--song), or make an .srt first.")
             lines = rough(t, sec); note = "ROUGH"
@@ -128,11 +140,21 @@ def new(a, P):
     else: dur = sec or (lines[-1][1] + 4 if lines else a.length); sl = slots(lines, dur, min(longest(m), 6) if a.lively else longest(m))
     e = loudness(f"{P}/{song}", sl) if song and not a.drama else [.5] * len(sl); rf = refrains([l[2] for l in lines])
     L = [dict(n=i + 1, start=round(x, 3), end=round(y, 3), text=t, refrain=rf[i], means="", feels="") for i, (x, y, t) in enumerate(lines)]
-    S = [dict(n=i + 1, start=x, end=y, lines=[l["n"] for l in L if min(y, l["end"]) - max(x, l["start"]) > .35 or x - .2 <= l["start"] < y - .2], energy=e[i], size="", move="", place="", time="", cast=[], action="", motion="", why="", make="clip", **({"say": []} if a.drama else {})) for i, (x, y) in enumerate(sl)]
-    J = dict(engine=VERSION, title=a.title or "", kind="song" if lines else "drama" if a.drama else "idea", idea=a.idea or "", language=a.language or ("Bangla" if any(bangla(l[2]) for l in lines) else ""), song=song, times=note or "exact", duration=round(dur, 3), tall=a.tall, model=model, people=a.people or "", people_look=load(KIT + "/house.json")["people"], style=load(KIT + "/looks.json")[a.look], story={k: "" for k in STORY}, cast=[], places=[], lines=L, shots=S)
+    for l in L:
+        if (w := W.get(round(l["start"], 2))):
+            w = w + [(l["end"], "")]; ws = [dict(text=x, start=round(p, 3), end=round(max(p + .05, w[i + 1][0]), 3)) for i, (p, x) in enumerate(w[:-1]) if x]
+            if " ".join(q["text"] for q in ws) == l["text"]: l["words"] = ws; l["end"] = ws[-1]["end"] if not w[-2][1] else l["end"]
+    S = [dict(n=i + 1, start=x, end=y, lines=[l["n"] for l in L if min(y, l["end"]) - max(x, l["start"]) > .35 or x - .2 <= l["start"] < y - .2], energy=e[i], size="", move="", place="", time="", cast=[], action="", motion="", why="", make="clip", **({"say": [], "after": None, "state": ""} if a.drama else {})) for i, (x, y) in enumerate(sl)]
+    J = dict(engine=VERSION, title=a.title or "", kind="song" if lines else "drama" if a.drama else "idea", idea=a.idea or "", language=a.language or ("Bangla" if any(bangla(l[2]) for l in lines) else ""), song=song, times=note or "exact", duration=round(dur, 3), tall=a.tall, model=model, people=a.people or "", people_look=load(KIT + "/house.json")["people"], style=load(KIT + "/looks.json")[a.look], story={k: "" for k in STORY}, cast=[], places=[], props=[], lines=L, shots=S)
+    if a.same_as:                                                       # the next episode: same people, places, things, look
+        O = plan_of(a.same_as.rstrip("/\\")); J.update({k: O[k] for k in ("cast", "places", "props", "style", "people", "people_look", "tall", "language") if k in O}); [shutil.copy2(f"{a.same_as}/{d}/{f}", f"{P}/{d}/{f}") for d in ("cast", "places", "props") if os.path.isdir(f"{a.same_as}/{d}") for f in os.listdir(f"{a.same_as}/{d}")]
     save(J, P + "/film.json"); say(f"{len(L)} lines, {len(S)} shots, {dur:.1f} s -> {P}/film.json")
     if note: say("ROUGH times: these lyrics had none, so they were spread by length. Correct them against the song before the last join, or give an .srt.")
     say("Next: read references/director.md, understand every line, fill film.json, then: check")
+
+
+def lines_of(s): return s.get("say") or [x for b in s.get("beats", []) for x in b.get("say", [])]
+def wear(s, i): return (s.get("wear") or {}).get(i)
 
 
 def check(J):
@@ -150,6 +172,9 @@ def check(J):
         if not str(c.get("age", "")).isdigit(): fix(f"cast {c['id']} has no age", "a number")
     for p in Q.values():
         if len(p.get("look", "").split()) < 8: fix(f"place {p['id']} is thin", "what stands where, where the light comes from, season")
+    R = {p["id"]: p for p in J.get("props", [])}
+    for p in R.values():
+        if not re.fullmatch(r"[a-z0-9_-]+", p["id"]) or len(p.get("look", "").split()) < 5: fix(f"prop {p['id']} is thin", "id in small letters; look: size, colour, material, marks")
     for l in J["lines"]:
         if len(l["means"].split()) < 3: fix(f"line {l['n']} is not understood yet: {l['text']}", "means: what is really said here, idioms explained")
         if not l["feels"]: fix(f"line {l['n']} has no feeling", "one or two words")
@@ -177,16 +202,25 @@ def check(J):
         r = re.fullmatch(r"reuse:(\d+)", s["make"])
         if s["make"] not in ("clip", "still") and not r: fix(f"{n} make '{s['make']}'", "clip, still, or reuse:NUMBER")
         if r and not any(x["n"] == int(r[1]) and x["make"] == "clip" for x in S): fix(f"{n} reuses shot {r[1]}", "that shot is not a clip")
-        words = sum(len(x["text"].split()) for x in s.get("say", []))
+        for i in s.get("props", []):
+            if i not in R: fix(f"{n} prop '{i}'", "use ids from props")
+        for i, o in (s.get("wear") or {}).items():
+            if i not in s["cast"] or o not in C.get(i, {}).get("outfits", {}): fix(f"{n} wear {i}: {o}", "write it under outfits of that person")
+        if (k := s.get("after")):
+            if not any(x["n"] == k and x["n"] < s["n"] for x in S): fix(f"{n} after {k}", "the number of an earlier shot")
+            elif len(s.get("state", "").split()) < 5: fix(f"{n} goes on from shot {k} but has no state", "state: who stands or kneels where, what they hold, where they look")
+        B = s.get("beats", [])
+        if B and (len(B) > 3 or any(len(b.get("action", "").split()) < 5 or b.get("size") not in SIZES for b in B)): fix(f"{n} beats", "2 or 3 inside one clip, each with size and action")
+        words = sum(len(x["text"].split()) for x in lines_of(s))
         if words > d * 2.1: fix(f"{n} has {words} spoken words", f"{int(d * 2.1)} at most, the rest is cut off")
-        for x in s.get("say", []):
+        for x in lines_of(s):
             if x["who"] not in s["cast"]: fix(f"{n}: {x['who']} speaks but is not in the shot", "add the id to cast")
         k = norm(s["action"]); near = next((x for x in seen if difflib.SequenceMatcher(None, x[1], k).ratio() > .82), None)
         if k and near and not r: look(f"{n} nearly repeats shot {near[0]}", "change something, or save credits with reuse:" + str(near[0]))
         seen.append((s["n"], k)); run = run + 1 if prev and prev["size"] == s["size"] else 1
         if run == 3 and s["size"]: look(f"three '{s['size']}' shots in a row at {n}", "change one")
         prev = s
-    if J["kind"] == "drama" and S and not any(s.get("say") for s in S): look("nobody speaks in this drama", 'say: [{"who": "id", "text": "..."}]')
+    if J["kind"] == "drama" and S and not any(lines_of(s) for s in S): look("nobody speaks in this drama", 'say: [{"who": "id", "text": "..."}]')
     if len(S) > 3 and any(s["cast"] for s in S) and not any(s["size"] == "close" for s in S): look("no close-up in the whole film", "feeling lives in faces")
     if len(S) > 3 and not any(s["size"] in ("far", "wide") for s in S[:3]): look("the first shots never show where we are", "one wide shot early")
     return out
@@ -206,7 +240,7 @@ def fit(J, room):
     S = J["shots"]; ref = {l["n"]: l["refrain"] for l in J["lines"]}; ids = lambda s: {ref[n] for n in s["lines"] if ref.get(n) is not None}; seen = set(); score = {}
     for s in S:
         again = ids(s) and ids(s) <= seen; seen |= ids(s)
-        score[s["n"]] = s["energy"] + (.6 if s["n"] in (1, len(S)) else 0) + (.35 if s["cast"] else 0) + (.2 if s["size"] in ("close", "far", "wide") else 0) - (.8 if again else 0) + (5 if s.get("say") else 0)
+        score[s["n"]] = s["energy"] + (.6 if s["n"] in (1, len(S)) else 0) + (.35 if s["cast"] else 0) + (.2 if s["size"] in ("close", "far", "wide") else 0) - (.8 if again else 0) + (5 if lines_of(s) else 0)
     keep = set(sorted(score, key=lambda n: (-score[n], n))[:room]); last = None
     for s in S:
         if s["n"] in keep: s["make"] = "clip"; last = s["n"]; continue
@@ -229,36 +263,94 @@ def budget(a, J, P):
 
 
 # ---------------------------------------------------------------- prompts for Flow
-def person(c, J):
+FIXES = {
+ "changed": "Keep the face, hair, clothes and colours of the reference pictures exactly, from the first frame to the last. Only one small movement.",
+ "still": "The person clearly does the action, from start to end. Hair, cloth, water or light react to it.",
+ "warped": "Slower and simpler: one person moves, one thing at a time, simple background, steady camera.",
+ "messy": "Fewer things in the picture: one clear subject, plain background, simple hands, no text.",
+ "flat": "More depth: something soft in front, the person in the middle, the place far behind, light from one side.",
+ "extra": "Only the named people are in the picture, each of them once. No one else enters.",
+ "missing": "Everything named in the action is visible from the first frame and stays visible.",
+ "voice": "Only the named person speaks, only the words in quotation marks, slowly and clearly. The others listen with closed lips.",
+ "music": "Complete silence behind the voice except soft room sound. No music at all."}
+
+
+def person(c, J, outfit=None):
     h = load(KIT + "/house.json"); skin = J["people_look"] if woman(c) else J["people_look"].replace("beautiful", "handsome")
-    return f"{c['name']}, a {c['age']}-year-old {c['sex']}: {skin}, {c['look']}, wearing {c['clothes']}" + (f", {h['hair']}" if woman(c) else "")
+    return f"{c['name']}, a {c['age']}-year-old {c['sex']}: {skin}, {c['look']}, wearing {c['outfits'][outfit] if outfit else c['clothes']}" + (f", {h['hair']}" if woman(c) else "")
+
+
+def sheet_prompt(J, c, outfit=None):
+    """Three views on grey. The two far views have soft faces, so the video model takes the face from the close one."""
+    h = load(KIT + "/house.json"); name = c["name"]
+    keep = "Use the attached picture of the same person: exactly the same face, hair and body, only the clothes change. " if outfit else ""
+    return f"{keep}Character sheet of one invented person on a plain mid-grey studio background, wide 16:9 picture, three views side by side. Left: whole body, three-quarter view from the front, the face softly blurred. Middle: whole body, three-quarter view from the back, the face not visible or softly blurred. Right: large sharp close-up of the face from the front, calm, both eyes visible, with the name {name} in small clear letters under it. Same person, same clothes in all three views, empty hands. {person(c, J, outfit)}. {h['light']}. {J['style']}. No other text."
 
 
 def prompt(J, kind, x):
     h = load(KIT + "/house.json"); st = f"{J['style']}. {h['grade']}"; shape = "Tall 9:16 picture" if J["tall"] else "Wide 16:9 picture"
-    if kind == "cast": return f"Character picture of one invented person, front view from the knees up, calm natural face, both eyes visible, empty hands, plain dark backdrop, {h['light']}. {person(x, J)}. {st}. No text."
-    if kind == "place": return f"{shape} of an empty place without people: {x['look']}. {st}. No text."
-    C = {c["id"]: c for c in J["cast"]}; p = next(q for q in J["places"] if q["id"] == x["place"]); who = [C[i] for i in x["cast"]]
-    r = f"{shape}, one single shot without a cut. {SIZES[x['size']]}. {x['action'].rstrip('.')}. Place: {p['look'].rstrip('.')}, {x['time'] or 'same light'}. "
-    if who: r += "Keep exactly the face, hair and clothes of the reference pictures. " + ". ".join(person(c, J) for c in who) + f". {h['light']}. "
+    if kind == "cast": return sheet_prompt(J, x)
+    if kind == "place": return f"{shape} of an empty place without people, the whole room or view is visible: {x['look']}. {st}. No text."
+    if kind == "prop": return f"One single object on a plain mid-grey studio background, seen clearly from the front: {x['look']}. {J['style']}. No text, no hands."
+    C = {c["id"]: c for c in J["cast"]}; p = next(q for q in J["places"] if q["id"] == x["place"]); who = [C[i] for i in x["cast"]]; beats = x.get("beats") if kind == "clip" else None; how = lambda z: f"{C[z['who']]['name']} says{' in ' + J['language'] if J['language'] else ''}" + (f", {v}" if (v := z.get("how") or C[z["who"]].get("voice")) else "") + f': "{z["text"]}"'
+    if beats: r = f"{shape}, {len(beats)} camera shots in this order, clean cuts between them. " + " ".join(f"Shot {i + 1}: {SIZES[b['size']].lower()}. {b['action'].rstrip('.')}. " + " ".join(how(z) for z in b.get("say", [])) for i, b in enumerate(beats)) + f" Place in all shots: {p['look'].rstrip('.')}, {x['time'] or 'same light'}. "
+    else: r = f"{shape}, one single shot without a cut. {SIZES[x['size']]}. {x['action'].rstrip('.')}. Place: {p['look'].rstrip('.')}, {x['time'] or 'same light'}. "
+    if x.get("after"): r += f"This goes on from the moment before. The attached frame of shot {x['after']} shows where everything is: {x.get('state', '').rstrip('.')}. Begin exactly like that, same room, same places, same light. "
+    if who: r += "Keep exactly the face, hair and clothes of the reference pictures. Each person appears only once, nobody else enters. " + ". ".join(person(c, J, wear(x, c["id"])) for c in who) + f". {h['light']}. "
+    if x.get("props"): r += "Things that must look like their pictures: " + ", ".join(q["name"] for q in J["props"] if q["id"] in x["props"]) + ". "
     room = "Faces and hands in the upper half, the lower third calm and darker. " if J["kind"] == "song" else ""
     if kind == "still": return r + f"{st}. {room}No text."
-    r += f"Movement: {x['motion'].rstrip('.')}. {MOVES[x['move']]}. {h['calm']}. {st}. {room}"
-    if x.get("say"): r += " ".join(f"{C[s['who']]['name']} says{' in ' + J['language'] if J['language'] else ''}" + (f", {s['how']}" if s.get("how") else "") + f': "{s["text"]}"' for s in x["say"]) + " Clear natural voice, lips match the words. Only soft room sound, no music. "
+    r += (f"Movement: {x['motion'].rstrip('.')}. " if not beats else "") + f"{MOVES[x['move']]}. {h['calm']}. {st}. {room}"
+    if lines_of(x): r += (" ".join(how(z) for z in x["say"]) + " " if x.get("say") else "") + "Clear natural voices, lips match the words. Only soft room sound, no music. "
     else: r += "Nobody speaks, lips stay closed. Only soft natural sound, no music. "
-    return r + "No subtitles, no text, no logo."
+    return r + "".join(FIXES[f] + " " for f in x.get("fix", [])) + "No subtitles, no text, no logo."
 
 
 def days_of(J):
     flow = load(KIT + "/flow.json"); n = flow["free_credits_a_day"] // price(flow["models"][J["model"]]); c = [s for s in J["shots"] if s["make"] == "clip"]; return [c[i:i + n] for i in range(0, len(c), n)]
 
 
+def attach(s): return [f"cast/{i}" + (f".{wear(s, i)}" if wear(s, i) else "") for i in s["cast"]] + [f"places/{s['place']}"] + [f"props/{i}" for i in s.get("props", [])]
+
+
+def carried(P, s):
+    """Frames of the shot before, so that people stand where they stood. None when nothing is carried, [] when the clip is still missing."""
+    k = s.get("after")
+    if not k: return None
+    d = P + "/carry"; os.makedirs(d, exist_ok=True); mine = sorted(f for f in os.listdir(d) if f.startswith(f"{k:03d}-"))
+    if not mine and (c := find(P, "clips", f"{k:03d}")) and c.endswith(VIDEO):
+        import cv2
+        im = frame(c, max(0, probe(c)["seconds"] - .25))
+        if im is not None: cv2.imencode(".jpg", im, [1, 95])[1].tofile(f"{d}/{k:03d}-last.jpg"); mine = [f"{k:03d}-last.jpg"]
+    return [f"carry/{f}" for f in mine]
+
+
+def keep_frame(J, P, n, at):
+    import cv2
+    c = find(P, "clips", f"{n:03d}")
+    if not c: raise SystemExit(f"Shot {n} has no clip yet")
+    os.makedirs(P + "/carry", exist_ok=True); sec = probe(c)["seconds"]
+    for t in at:
+        im = frame(c, min(max(0, t), sec - .1)); f = f"{P}/carry/{n:03d}-{t:04.1f}s.jpg"; cv2.imencode(".jpg", im, [1, 95])[1].tofile(f); say(f)
+    x = f"{P}/carry/{n:03d}-last.jpg"; os.path.exists(x) and os.remove(x); say(f"Shots with after: {n} now show these frames on the desk. Run desk again.")
+
+
+def redo(J, P, n, why):
+    s = next((s for s in J["shots"] if s["n"] == n), None)
+    if not s: raise SystemExit(f"There is no shot {n}")
+    if why and why not in s.setdefault("fix", []): s["fix"].append(why)
+    f = find(P, "clips", f"{n:03d}")
+    if f: os.makedirs(P + "/old", exist_ok=True); os.replace(f, f"{P}/old/{n:03d}-{int(os.path.getmtime(f))}{os.path.splitext(f)[1]}")
+    for x in os.listdir(P + "/carry") if os.path.isdir(P + "/carry") else []: x.startswith(f"{n:03d}-") and os.remove(f"{P}/carry/{x}")
+    save(J, P + "/film.json"); say(f"Shot {n} is made again" + (f", its prompt now says: {FIXES[why]}" if why else "") + ". The old clip is in old/."); desk(J, P)
+
+
 def desk(J, P):
     bad = check(J)
     if any(x[0] == "FIX " for x in bad): report(bad); raise SystemExit("Fix the FIX lines first.")
     flow = load(KIT + "/flow.json"); m = flow["models"][J["model"]]; have = lambda d, i: next((f"{d}/{i}{e}" for e in PICTURE + VIDEO if os.path.exists(f"{P}/{d}/{i}{e}")), None)
-    pics = [dict(name=c["name"], file=f"cast/{c['id']}", text=prompt(J, "cast", c), done=have("cast", c["id"])) for c in J["cast"]] + [dict(name=p.get("name", p["id"]), file=f"places/{p['id']}", text=prompt(J, "place", p), done=have("places", p["id"])) for p in J["places"]]
-    item = lambda s, d, k: dict(name=f"Shot {s['n']}", file=f"{d}/{s['n']:03d}", text=prompt(J, k, s), attach=[f"cast/{i}" for i in s["cast"]] + [f"places/{s['place']}"], why=s["why"], at=s["start"], done=have(d, f"{s['n']:03d}"))
+    pics = [dict(name=c["name"], file=f"cast/{c['id']}", text=prompt(J, "cast", c), done=have("cast", c["id"])) for c in J["cast"]] + [dict(name=f"{c['name']}, {o}", file=f"cast/{c['id']}.{o}", text=sheet_prompt(J, c, o), attach=[f"cast/{c['id']}"], done=have("cast", f"{c['id']}.{o}")) for c in J["cast"] for o in c.get("outfits", {})] + [dict(name=p.get("name", p["id"]), file=f"props/{p['id']}", text=prompt(J, "prop", p), done=have("props", p["id"])) for p in J.get("props", [])] + [dict(name=p.get("name", p["id"]), file=f"places/{p['id']}", text=prompt(J, "place", p), done=have("places", p["id"])) for p in J["places"]]
+    item = lambda s, d, k: dict(name=f"Shot {s['n']}", file=f"{d}/{s['n']:03d}", text=prompt(J, k, s), attach=attach(s), carry=carried(P, s), why=s["why"], at=s["start"], done=have(d, f"{s['n']:03d}"))
     D = dict(title=J["title"] or "My film", version=VERSION, tall=J["tall"], model=m["name"], seconds=m["seconds"][-1], cost=price(m), free=flow["free_credits_a_day"], busy=flow["busy_hours_utc"], address=flow["address"], pictures=pics, stills=[item(s, "stills", "still") for s in J["shots"] if s["make"] == "still"], days=[[item(s, "clips", "clip") for s in d] for d in days_of(J)])
     page = open(KIT + "/desk.html", encoding="utf8").read().replace("/*DATA*/null", json.dumps(D, ensure_ascii=False).replace("</", "<\\/")); open(P + "/desk.html", "w", encoding="utf8").write(page)
     T = [f"# Prompts: {D['title']}", "", f"{m['name']}, {m['seconds'][-1]} seconds, {'9:16' if J['tall'] else '16:9'}, 1 result each.", ""]
@@ -271,7 +363,7 @@ def desk(J, P):
 # ---------------------------------------------------------------- downloads and looking
 def wanted(J, what):
     if what == "clips": return [("clips", f"{s['n']:03d}") for d in days_of(J) for s in d]
-    return [("cast", c["id"]) for c in J["cast"]] + [("places", p["id"]) for p in J["places"]] + [("stills", f"{s['n']:03d}") for s in J["shots"] if s["make"] == "still"]
+    return [("cast", c["id"]) for c in J["cast"]] + [("cast", f"{c['id']}.{o}") for c in J["cast"] for o in c.get("outfits", {})] + [("props", p["id"]) for p in J.get("props", [])] + [("places", p["id"]) for p in J["places"]] + [("stills", f"{s['n']:03d}") for s in J["shots"] if s["make"] == "still"]
 
 
 def find(P, d, i): return next((f"{P}/{d}/{i}{e}" for e in VIDEO + PICTURE if os.path.exists(f"{P}/{d}/{i}{e}")), None)
@@ -340,70 +432,36 @@ def sheet(J, P):
 
 
 # ---------------------------------------------------------------- the words on the picture
-def stamp(t): t = max(0, t); c = int(round(t * 100)); return f"{c // 360000}:{c // 6000 % 60:02d}:{c // 100 % 60:02d}.{c % 100:02d}"
 def srt_time(t): m = int(round(max(0, t) * 1000)); return f"{m // 3600000:02d}:{m // 60000 % 60:02d}:{m // 1000 % 60:02d},{m % 1000:03d}"
+def srt_text(rows): return "\n".join(f"{i + 1}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n" for i, (a, b, t) in enumerate(rows))
 
 
-def text_width(t, size, font="BalooDa2.ttf"):
-    from PIL import ImageFont
-    return ImageFont.truetype(f"{FONTS}/{font}", size).getlength(t)
-
-
-def fits(t, size, room, font="BalooDa2.ttf"): return max(20, min(size, int(size * room / max(1, text_width(t, size, font)))))
-
-
-def words_file(J, P, W, H, brand, lyrics, subs, spans=None):
-    """Subtitles in .ass: three lines, the first one fills with gold word by word. No box behind them."""
-    tall = H > W; u = W / 1080 if tall else H / 1080; big, mid, small = (int(x * u) for x in ((84, 54, 42) if tall else (104, 62, 48))); y1, y2, y3 = ((.66, .725, .77) if tall else (.77, .875, .945)); room = W * .88; bn = any(bangla(x) for x in [J["title"], *[l["text"] for l in J["lines"]]]) or J["language"] == "Bangla"; E = []
-    esc = lambda t: t.replace("\\", "").replace("{", "(").replace("}", ")"); put = lambda a, b, style, t, lay=0: b - a > .05 and E.append(f"Dialogue: {lay},{stamp(a)},{stamp(b)},{style},,0,0,0,,{t}")
-    L, dur = J["lines"], J["duration"]; quiet = []
-    if lyrics and L:
-        last = 0.0
-        for i, l in enumerate(L):
-            a = max(last, l["start"] - 2.2); ws = l["text"].split(); n = [max(1, len(re.sub(r"[\u0981-\u0983\u09bc-\u09cd\u09d7]", "", w))) for w in ws]; k = (l["end"] - l["start"]) * 100 / sum(n); s = fits(l["text"], big, room)
-            put(a, l["end"], "Lyric", f"{{\\an5\\pos({W // 2},{int(H * y1)})\\fs{s}\\fad(180,120)\\k{int(max(0, l['start'] - a) * 100)}}}" + " ".join(f"{{\\kf{max(1, round(c * k))}}}{esc(w)}" for w, c in zip(ws, n)), 2)
-            for m, (y, z, al) in enumerate(((y2, mid, "50"), (y3, small, "90")), 1):
-                if i + m < len(L) and L[i + m]["start"] - L[i + m - 1]["end"] < 6: put(a, l["end"], "Wait", f"{{\\an5\\pos({W // 2},{int(H * y)})\\fs{fits(L[i + m]['text'], z, room)}\\alpha&H{al}&\\fad(180,120)}}{esc(L[i + m]['text'])}", 1)
-                else: break
-            if a - last > 5: quiet.append((last, a))
-            last = l["end"]
-        for a, b in quiet:
-            if a > 1: put(a + .4, b - .3, "Wait", f"{{\\an5\\pos({W // 2},{int(H * y1)})\\fs{mid}\\alpha&H60&\\fad(400,400)}}♪ {'মিউজিক' if bn else 'Music'} ♪")
-        if J["title"] and (first := L[0]["start"] - 2.4) > 2.4: put(.5, min(first, 6.5), "Title", f"{{\\an5\\pos({W // 2},{int(H * .74)})\\fs{fits(J['title'], int(190 * u), room, 'Galada-Regular.ttf')}\\fad(700,600)}}{esc(J['title'])}")
-        if dur - last > 3.2:
-            put(last + .8, dur, "Title", f"{{\\an5\\pos({W // 2},{int(H * .72)})\\fs{int(150 * u)}\\fad(700,500)}}{'ধন্যবাদ' if bn else 'Thank you'}")
-            if brand: put(last + 1.2, dur, "Wait", f"{{\\an5\\pos({W // 2},{int(H * .86)})\\fs{mid}\\fad(700,500)}}{esc(brand)}")
-    elif J["title"]: put(.4, min(4, dur * .4), "Title", f"{{\\an5\\pos({W // 2},{int(H * .74)})\\fs{fits(J['title'], int(170 * u), room, 'Galada-Regular.ttf')}\\fad(500,500)}}{esc(J['title'])}")
-    said = []
-    if spans:
-        for s, (a, b) in zip(J["shots"], spans):
-            say_ = s.get("say", []); tot = sum(len(x["text"]) for x in say_) or 1; at = a + .4
-            for x in say_: e = at + (b - a - .7) * len(x["text"]) / tot; said.append((at, e, x["text"])); at = e
-        if subs:
-            for a, b, t in said: put(a, b, "Wait", f"{{\\an5\\pos({W // 2},{int(H * (.74 if tall else .9))})\\fs{fits(t, mid, room)}}}{esc(t)}")
-    head = f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-    st = lambda n, f, p, q, o, sh: f"Style: {n},{f},{mid},{p},{q},&H00140C06,&H78000000,{-1 if n == 'Lyric' else 0},0,0,0,100,100,0,0,1,{o * u:.1f},{sh * u:.1f},5,0,0,0,1\n"
-    ass = P + "/words.ass"; open(ass, "w", encoding="utf8").write(head + st("Lyric", "Baloo Da 2", "&H004FC8FF", "&H00FFFFFF", 3.2, 2.5) + st("Wait", "Baloo Da 2", "&H00FFFFFF", "&H00FFFFFF", 2.4, 2) + st("Title", "Galada", "&H0052C4FA", "&H0052C4FA", 3, 4) + "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" + "\n".join(E) + "\n")
-    rows = [(l["start"], l["end"], l["text"]) for l in L] or said
-    return ass, "\n".join(f"{i + 1}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n" for i, (a, b, t) in enumerate(rows))
+def spoken(J, spans):
+    """[(start, end, text)] of a drama, shared out inside each clip."""
+    out = []
+    for s, (a, b) in zip(J["shots"], spans):
+        x_ = lines_of(s); tot = sum(len(x["text"]) for x in x_) or 1; at = a + .4
+        for x in x_: e = at + (b - a - .7) * len(x["text"]) / tot; out.append((at, e, x["text"])); at = e
+    return out
 
 
 def corner(W, H, brand, logo):
     """Channel logo and name, top left, one column of one width, 60% see-through."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
+    from words import width as text_width
     if not brand and not logo: return None
     u = min(W, H) / 1080; w = int(150 * u); im = Image.new("RGBA", (W, H)); d = ImageDraw.Draw(im); x, y = int(48 * u), int((48 if W > H else 190) * u)
     if logo: g = Image.open(logo).convert("RGBA"); g.thumbnail((w, w)); im.alpha_composite(g, (x + (w - g.width) // 2, y)); y += g.height + int(8 * u)
     for t in (brand or "").split()[:3]:
-        s = int(40 * w / max(1, text_width(t, 40))); s = min(s, int(60 * u)); f = ImageFont.truetype(FONTS + "/BalooDa2.ttf", s); b = d.textbbox((x + w / 2, y), t, font=f, anchor="mt"); d.text((x + w / 2, y), t, font=f, anchor="mt", fill="white", stroke_width=1, stroke_fill=(10, 14, 20)); y = b[3] + int(8 * u)
+        s = int(40 * w / max(1, text_width(t, 40))); s = min(s, int(60 * u)); f = ImageFont.truetype(FONTS + "/BalooDa2.ttf", s); f.set_variation_by_axes([800]); b = d.textbbox((x + w / 2, y), t, font=f, anchor="mt"); d.text((x + w / 2, y), t, font=f, anchor="mt", fill="white", stroke_width=1, stroke_fill=(10, 14, 20)); y = b[3] + int(8 * u)
     a = np.asarray(im).astype("f4"); box = im.getbbox(); a = a[box[1]:box[3], box[0]:box[2]]; return box[0], box[1], a[..., 2::-1].copy(), a[..., 3:] / 255 * .4
 
 
 # ---------------------------------------------------------------- one long film
-def clip_frames(f, seconds, W, H, start, slow):
+def clip_frames(f, seconds, W, H, start, slow, rich=True):
     import numpy as np
-    vf = (f"setpts={slow:.5f}*PTS," if slow > 1.002 else "") + (f"minterpolate=fps={FPS}:mi_mode=blend" if slow > 1.002 else f"fps={FPS}") + f",scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1,tpad=stop_mode=clone:stop_duration={seconds:.2f}"
+    vf = (f"setpts={slow:.5f}*PTS," if slow > 1.002 else "") + (f"minterpolate=fps={FPS}:mi_mode=blend" if slow > 1.002 else f"fps={FPS}") + f",scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1,tpad=stop_mode=clone:stop_duration={seconds:.2f}" + (",vibrance=intensity=0.1" if rich else "")
     n = round(seconds * FPS); p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", f, "-an", "-vf", vf, "-frames:v", str(n), "-pix_fmt", "bgr24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE); z = W * H * 3
     try:
         for _ in range(n):
@@ -421,19 +479,39 @@ def still_frames(im, seconds, W, H):
         t = i / max(1, n - 1); z = 1 + .07 * t; w, h = bw / z, bh / z; k = W / w; x, y = (bw - w) / 2, (bh - h) * .42; yield cv2.warpAffine(big, np.float32([[k, 0, -x * k], [0, H / h, -y * H / h]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def voices(J, P, src, spans, out):
+def voices(S, src, spans, out):
     """The sound of the clips one after the other, with tiny fades so that no cut clicks."""
     import numpy as np, wave
     R = 48000; T = np.zeros((round(spans[-1][1] * R) + R, 2), "f4"); f = np.linspace(0, 1, 960)[:, None]
-    for (k, p), (a, b) in zip(src, spans):
+    for s, (k, p), (a, b) in zip(S, src, spans):
+        if s.get("hit"): x = impact(); i = round(max(0, a - .03) * R); x = x[:len(T) - i]; T[i:i + len(x)] += x * .8
         if k != "clip" or not probe(p)["sound"]: continue
-        x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", p, "-vn", "-ac", "2", "-ar", str(R), "-t", f"{b - a:.3f}", "-f", "f32le", "-"], capture_output=True, check=True).stdout, "<f4").reshape(-1, 2).copy()
+        x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{s.get('begin', 0):.3f}", "-i", p, "-vn", "-ac", "2", "-ar", str(R), "-t", f"{b - a:.3f}", "-f", "f32le", "-"], capture_output=True, check=True).stdout, "<f4").reshape(-1, 2).copy()
         if len(x) > 2000: x[:960] *= f; x[-960:] *= f[::-1]; i = round(a * R); T[i:i + len(x)] += x[:len(T) - i]
     with wave.open(out, "wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(R); w.writeframes((np.clip(T[:round(spans[-1][1] * R)], -1, 1) * 32767).astype("<i2").tobytes())
 
 
+def teaser(a, J, S, src, info, spans, said):
+    """The strongest moments, three seconds each, before the film begins."""
+    if J["kind"] == "song": raise SystemExit("--teaser is for a drama or a film. A song starts with its own first second.")
+    T = 3.; first, at = [], 0.
+    for n in [int(x) for x in a.teaser.split(",")]:
+        i = next((i for i, s in enumerate(S) if s["n"] == n), None)
+        if i is None: raise SystemExit(f"There is no shot {n} for the teaser")
+        d = min(T, spans[i][1] - spans[i][0]); first.append((dict(S[i], begin=max(0, (spans[i][1] - spans[i][0] - d) / 2), hit=True), src[i], info[i], (at, at + d))); at += d
+    mv = lambda x: [(p + at, q + at) for p, q in x]; J = dict(J, duration=J["duration"] + at); S = [dict(s, hit=True) if i == 0 else s for i, s in enumerate(S)]
+    return J, [f[0] for f in first] + S, [f[1] for f in first] + src, [f[2] for f in first] + info, [f[3] for f in first] + mv(spans), [(p + at, q + at, t) for p, q, t in said]
+
+
+def impact(R=48000):
+    """A deep soft hit, made here. It covers the small jump in room sound between two clips."""
+    import numpy as np
+    t = np.arange(int(R * 1.4)) / R; f = 38 + 50 * np.exp(-t * 9); x = np.sin(2 * np.pi * np.cumsum(f) / R) * np.exp(-t * 3.2); n = np.random.default_rng(3).normal(size=len(t)); n = np.convolve(n, np.ones(90) / 90, "same") * np.exp(-t * 14) * 2.5; return ((x + n) * .5 * np.clip(t * 200, 0, 1))[:, None].astype("f4")
+
+
 def join(a, J, P):
     import cv2, numpy as np
+    from words import Words
     if not J["shots"]: raise SystemExit("No shots.")
     W, H = (1080, 1920) if J["tall"] else (1920, 1080); drama = J["kind"] == "drama"; S = J["shots"]; melt = 0 if drama else MELT
     if a.draft: W, H = W // 2, H // 2
@@ -446,18 +524,19 @@ def join(a, J, P):
         for s, i in zip(S, info): d = max(1, round(((i["seconds"] - .08) if i else s["end"] - s["start"]) * FPS)) / FPS; spans.append((t, t + d)); t += d
         J = dict(J, duration=t)
     else: spans = [(s["start"], s["end"]) for s in S]
-    total = round(J["duration"] * FPS); ass, srt = words_file(J, P, W, H, a.brand, not a.no_lyrics, a.subs, spans if drama else None); os.makedirs(P + "/out", exist_ok=True); name = "draft" if a.draft else "film"; out = f"{P}/out/{name}.mp4"; quiet = f"{P}/out/{name}-silent.mp4"
-    mark = corner(W, H, a.brand, a.logo); shade = None
-    if J["lines"] and not a.no_lyrics: y = np.linspace(0, 1, H); lo = .52 if J["tall"] else .58; k = np.clip((y - lo) / .22, 0, 1); shade = (256 * (1 - .5 * k * k * (3 - 2 * k))).astype(np.uint16)[:, None, None]
-    q = lambda p: os.path.relpath(p, P).replace("\\", "/")
-    cwd = os.path.abspath(P); fd = P + "/fonts"; os.makedirs(fd, exist_ok=True); [shutil.copy(f"{FONTS}/{f}", fd) for f in ("BalooDa2.ttf", "Galada-Regular.ttf")]
-    grade = "" if a.no_grade else "curves=all='0/0.006 0.12/0.1 0.28/0.285 0.5/0.52 0.75/0.79 1/0.99',vibrance=intensity=0.08,"
-    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{grade}ass={q(ass)}:fontsdir=fonts,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast" if a.draft else "medium", "-crf", "24" if a.draft else "18", "-movflags", "+faststart", os.path.abspath(quiet)], stdin=subprocess.PIPE, cwd=cwd)
+    if a.words == "mark" and J["kind"] != "song": raise SystemExit("The marker over the sung word is only for songs. A drama, film or short gets --words plain.")
+    mode = a.words or ("mark" if J["kind"] == "song" else "plain" if a.subs else "none"); said = spoken(J, spans) if drama else []
+    if a.teaser: J, S, src, info, spans, said = teaser(a, J, S, src, info, spans, said)
+    total = round(J["duration"] * FPS); os.makedirs(P + "/out", exist_ok=True); name = "draft" if a.draft else "film"; out = f"{P}/out/{name}.mp4"; quiet = f"{P}/out/{name}-silent.mp4"
+    text = Words(W, H, [] if mode == "none" else J["lines"], mode, J["title"], a.brand, a.credit, J["duration"], said if mode == "plain" else [], J["language"]); srt = srt_text([(l["start"], l["end"], l["text"]) for l in J["lines"]] or said)
+    mark = corner(W, H, a.brand, a.logo); y = np.linspace(0, 1, H); lo = .50 if J["tall"] else .55; k = np.clip((y - lo) / .24, 0, 1); fall = (.56 * k * k * (3 - 2 * k))[:, None, None]; shades = {}
+    curve = np.clip(np.interp(np.arange(256) / 255, [0, .12, .28, .5, .75, 1], [.006, .1, .285, .52, .79, .99]) * 255 + .5, 0, 255).astype(np.uint8)
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast" if a.draft else "medium", "-crf", "24" if a.draft else "18", "-movflags", "+faststart", quiet], stdin=subprocess.PIPE)
     def play(i):
         """Frames of shot i, with a tail that melts into the next one."""
         d = spans[i][1] - spans[i][0] + (melt if i + 1 < len(S) else 0) + 2 / FPS; k, p = src[i]
         if k == "clip":
-            have = info[i]["seconds"]; slow = 1 if drama else min(SLOW, max(1, d / max(.1, have - .05))); spare = max(0, have - d / slow - .05); return clip_frames(p, d, W, H, 0 if drama else min(spare * .5, .5), slow)
+            have = info[i]["seconds"]; slow = 1 if drama else min(SLOW, max(1, d / max(.1, have - .05))); spare = max(0, have - d / slow - .05); return clip_frames(p, d, W, H, S[i]["begin"] if "begin" in S[i] else 0 if drama else min(spare * .5, .5), slow, not a.no_grade)
         if k == "still": return still_frames(frame(p), d, W, H)
         im = np.zeros((H, W, 3), np.uint8); im[:] = (58, 40, 24); cv2.putText(im, f"Shot {S[i]['n']}", (W // 12, H // 5), cv2.FONT_HERSHEY_SIMPLEX, H / 500, (200, 170, 120), 2, cv2.LINE_AA); return still_frames(im, d, W, H)
     edge = [round(x[0] * FPS) for x in spans] + [total]; old = None; tail = round(melt * FPS); done = 0
@@ -469,9 +548,11 @@ def join(a, J, P):
                 if old is not None and j < tail:
                     u = (j + 1) / (tail + 1); u = u * u * (3 - 2 * u); o = next(old, None)
                     if o is not None: g = cv2.addWeighted(o, 1 - u, g, u, 0)
-                g = (g.astype(np.uint16) * shade >> 8).astype(np.uint8) if shade is not None else g.copy()
+                g = g.copy() if a.no_grade else cv2.LUT(g, curve); t = done / FPS; v = round(text.dark(t) * 50)
+                if v: shades.setdefault(v, (256 * (1 - fall * v / 50)).astype(np.uint16)); g = (g.astype(np.uint16) * shades[v] >> 8).astype(np.uint8)
                 left = min(done, total - 1 - done) / (FPS * .8)
                 if mark: x, y, c, al = mark; h, w = c.shape[:2]; r = g[y:y + h, x:x + w]; r[:] = (r * (1 - al) + c * al).astype(np.uint8)
+                text.draw(g, t)
                 if left < 1: g = (g * left).astype(np.uint8)
                 enc.stdin.write(g.tobytes()); done += 1
             if old is not None: old.close()
@@ -479,11 +560,11 @@ def join(a, J, P):
             if i % 5 == 4 or i + 1 == len(S): say(f"  shot {i + 1} of {len(S)}")
     except BrokenPipeError: pass
     enc.stdin.close()
-    if enc.wait(): raise SystemExit("ffmpeg stopped, see the lines above. Is this ffmpeg built with libass?")
+    if enc.wait(): raise SystemExit("ffmpeg stopped, see the lines above.")
     song = f"{P}/{J['song']}" if J["song"] else None; dur = total / FPS; loud = f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,afade=t=out:st={max(0, dur - 1.2):.2f}:d=1.2"; cmd = ["ffmpeg", "-v", "error", "-y", "-i", quiet]; wav = P + "/out/voices.wav"
     if song and not drama and not a.clip_sound: cmd += ["-i", song, "-filter_complex", f"[1:a]{loud}[s]"]
     elif drama or not song or a.clip_sound:
-        voices(J, P, src, spans, wav); cmd += ["-i", wav]
+        voices(S, src, spans, wav); cmd += ["-i", wav]
         if song: v = .22 if drama else 1; cmd += ["-stream_loop", "-1" if drama else "0", "-i", song, "-filter_complex", (f"[1:a]asplit[a][k];[2:a]aresample=48000,volume={v}[m];[m][k]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[d];[a][d]amix=inputs=2:normalize=0,{loud}[s]" if drama else f"[1:a]volume=0.25[a];[2:a]aresample=48000[m];[a][m]amix=inputs=2:normalize=0,{loud}[s]")]
         else: cmd += ["-filter_complex", f"[1:a]{loud}[s]"]
     subprocess.run(cmd + ["-map", "0:v", "-map", "[s]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-t", f"{dur:.3f}", "-movflags", "+faststart", out], check=True)
@@ -501,10 +582,13 @@ def doctor():
         f = shutil.which(n); ok &= bool(f); say(f"{'ok     ' if f else 'MISSING'} {n}" + ("" if f else f"   {h}"))
     if shutil.which("ffmpeg"):
         x = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
-        for n in (" ass ", " minterpolate ", " loudnorm "): ok &= n in x; say(f"{'ok     ' if n in x else 'MISSING'} ffmpeg filter{n}")
+        for n in (" minterpolate ", " loudnorm "): ok &= n in x; say(f"{'ok     ' if n in x else 'MISSING'} ffmpeg filter{n}")
     for n, p in (("numpy", "numpy"), ("cv2", "opencv-python-headless"), ("PIL", "pillow")):
         try: __import__(n); say(f"ok      {p}")
         except ImportError: ok = False; say(f"MISSING {p}   pip install {p}")
+    try:
+        from PIL import features; q = features.check("raqm"); ok &= q; say("ok      Bangla and Hindi letters join" if q else "MISSING joined letters   pip install --upgrade pillow")
+    except ImportError: pass
     say("READY" if ok else "Install what is MISSING, then run doctor again."); return ok
 
 
@@ -513,21 +597,22 @@ def main(argv=None):
     except AttributeError: pass
     models = list(load(KIT + "/flow.json")["models"]); looks = [k for k in load(KIT + "/looks.json") if k[0] != "_"]
     p = argparse.ArgumentParser(prog="micro.py", formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument("--version", action="version", version=VERSION); sub = p.add_subparsers(dest="do", required=True); C = {}
-    for n in "doctor new check budget desk collect swap sheet join".split():
+    for n in "doctor new check budget desk collect swap frame redo sheet join".split():
         C[n] = sub.add_parser(n)
         if n != "doctor": C[n].add_argument("-p", "--project", default="my-film")
-    g = C["new"].add_argument; g("--lyrics", help=".srt .vtt .lrc with times, or .txt with --song"); g("--song"); g("--idea"); g("--length", type=float, default=64); g("--drama", action="store_true", help="people speak, the clips keep their own sound"); g("--title"); g("--people"); g("--language"); g("--look", choices=looks, default="drama"); g("--tall", action="store_true"); g("--model", choices=models); g("--lively", action="store_true", help="a cut every 4 to 6 seconds: looks richer, needs more clips"); g("--again", action="store_true")
+    g = C["new"].add_argument; g("--lyrics", help=".srt .vtt .lrc with times, or .txt with --song"); g("--song"); g("--idea"); g("--length", type=float, default=64); g("--drama", action="store_true", help="people speak, the clips keep their own sound"); g("--title"); g("--people"); g("--language"); g("--look", choices=looks, default="drama"); g("--tall", action="store_true"); g("--model", choices=models); g("--lively", action="store_true", help="a cut every 4 to 6 seconds: looks richer, needs more clips"); g("--same-as", help="project of the episode before: same people, places, things and look"); g("--again", action="store_true")
     g = C["budget"].add_argument; g("--days", type=int); g("--model", choices=models); g("--all", action="store_true", help="every shot is a new clip again")
     g = C["collect"].add_argument; g("--from", dest="source", default="~/Downloads"); g("--what", choices=["clips", "pictures"], default="clips"); g("--only"); g("--all", action="store_true", help="also files older than the desk")
     C["swap"].add_argument("a", type=int); C["swap"].add_argument("b", type=int)
-    g = C["join"].add_argument; g("--draft", action="store_true"); g("--brand", default=""); g("--logo"); g("--no-lyrics", action="store_true"); g("--no-grade", action="store_true"); g("--subs", action="store_true", help="show the spoken words of a drama"); g("--clip-sound", action="store_true", help="mix the soft sounds of the clips under the song")
+    C["frame"].add_argument("n", type=int); C["frame"].add_argument("--at", type=float, nargs="+", required=True, help="seconds in the clip"); C["redo"].add_argument("n", type=int); C["redo"].add_argument("--why", choices=list(FIXES))
+    g = C["join"].add_argument; g("--words", choices=["mark", "plain", "none"], help="mark: karaoke marker, songs only (default for songs). plain: quiet subtitles"); g("--credit", default="", help="words and tune, shown under the title"); g("--teaser", help="shot numbers, for example 5,8: three seconds of each before the film"); g("--draft", action="store_true"); g("--brand", default=""); g("--logo"); g("--no-grade", action="store_true"); g("--subs", action="store_true", help="show the spoken words of a drama"); g("--clip-sound", action="store_true", help="mix the soft sounds of the clips under the song")
     a = p.parse_args(argv)
     if a.do == "doctor": raise SystemExit(0 if doctor() else 1)
     P = a.project.rstrip("/\\")
     if a.do == "new": return new(a, P)
     J = plan_of(P)
     if a.do == "check": raise SystemExit(1 if report(check(J)) else 0)
-    {"budget": lambda: budget(a, J, P), "desk": lambda: desk(J, P), "collect": lambda: collect(a, J, P), "swap": lambda: swap(J, P, a.a, a.b), "sheet": lambda: sheet(J, P), "join": lambda: join(a, J, P)}[a.do]()
+    {"budget": lambda: budget(a, J, P), "desk": lambda: desk(J, P), "collect": lambda: collect(a, J, P), "swap": lambda: swap(J, P, a.a, a.b), "sheet": lambda: sheet(J, P), "frame": lambda: keep_frame(J, P, a.n, a.at), "redo": lambda: redo(J, P, a.n, a.why), "join": lambda: join(a, J, P)}[a.do]()
 
 
 if __name__ == "__main__": main()

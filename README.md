@@ -21,6 +21,17 @@
 
 **About the example:** the words and the people are invented. Its clips are stand-ins, painted pictures with a slow camera, so that everything here could be built without using anybody's credits. The timing, the joining and the golden lyrics are the real engine. `demo/make_demo.py` makes it again.
 
+## New in 1.1
+
+| | |
+|---|---|
+| **Songs get the karaoke marker** | Gold fills each word, a gold dot hops over the word being sung, four dots count in. Dramas, films and shorts get quiet subtitles instead, never the marker |
+| **Faces that stay** | Character sheets with three views, extra outfits, and pictures of the things that matter |
+| **Rooms that stay** | A shot can go on from the one before: its last frame is on the desk, ready to attach |
+| **Better second tries** | `redo 7 --why changed` adds the right sentence to the prompt |
+| **More film for a clip** | Two or three camera shots inside one clip |
+| **Series** | `--same-as EP1` takes people, places and look into the next episode |
+
 ## What you give, what you get
 
 ![Idea, lyrics, .srt or drama](docs/media/give.jpg)
@@ -96,13 +107,16 @@ Or run it yourself:
 | `--lively` | a cut every 4 to 6 seconds, needs more clips |
 | `--look drama` | also `painting`, `donghua`, `film` |
 | `join --draft` | the whole film from day one, with empty places |
+| `join --words mark` | the karaoke marker, songs only (by itself when there are lyrics) |
+| `join --words plain` | quiet subtitles |
 | `join --subs` | the spoken words of a drama on the picture |
+| `join --teaser 5,8` | three seconds of the strongest shots before a drama |
 
 ## Good to know
 
 - **It does not make the clips.** Google Flow does, with your account and by your hand. Any other `.mp4` works too: save it as `clips/007.mp4`.
 - **No tricks with second accounts.** Google can close them. Use fewer clips, more days or a paid plan.
-- **Lyrics without times** are spread by length, and that is only a guess. An `.srt` is much better. [MASH Tube Video Skill](https://github.com/kdbn121/mash-tube-video-music-lyrics-skill) makes one from your song.
+- **Lyrics without times** are spread by length, and that is only a guess. An `.srt` is much better, and an `.lrc` with a time for every word puts the gold dot exactly on the voice. [MASH Tube Video Skill](https://github.com/kdbn121/mash-tube-video-music-lyrics-skill) makes one from your song.
 - **Your own look.** Skin, light and colour of invented people are in [`kit/house.json`](skills/mash-ai-micro-video-creator/kit/house.json). Change them for all films, or in `film.json` for one.
 - **Use songs, lyrics and faces you may use.** On YouTube, mark the video as altered or synthetic when it looks real.
 

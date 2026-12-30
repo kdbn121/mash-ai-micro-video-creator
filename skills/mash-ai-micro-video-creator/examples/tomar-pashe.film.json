@@ -1,5 +1,5 @@
 {
- "engine": "1.0.0",
+ "engine": "1.1.0",
  "title": "তোমার পাশে",
  "kind": "song",
  "idea": "",
@@ -81,6 +81,7 @@
    "look": "a wide quiet beach at sunset, long low waves, violet and gold clouds"
   }
  ],
+ "props": [],
  "lines": [
   {
    "n": 1,
